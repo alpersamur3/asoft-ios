@@ -43,6 +43,9 @@
 #     -KeepSystemAppMigrator  leave iOS's SystemAppMigrator plugin in the disk (and copy the staged
 #                    system apps): DataMigration then runs it, ~33 min of waiting, as before (also
 #                    ASOFT_KEEP_SYSTEMAPPMIGRATOR=1); for comparing times
+#     -KeepMigrationLaunchImages  leave SpringBoard.migrator as Apple made it: DataMigration then renders
+#                    the launch images of every system app (its memory peak; also
+#                    ASOFT_KEEP_LAUNCHIMAGES=1); for comparing
 # Folders, saved in the menu's config (%LOCALAPPDATA%\ASoftware iOS 26\ios26.config.json):
 #   -Work (ASOFT26)      Apple's files, the disks and the runs; a drive-letter path without
 #                        spaces. Default: the config's, else <fixed drive with most room>:\ios26.
@@ -72,6 +75,7 @@ param(
     [switch]$Base,
     [switch]$KeepBuildFiles,
     [switch]$KeepSystemAppMigrator,
+    [switch]$KeepMigrationLaunchImages,
     [switch]$NoShortcut,
     [ValidateSet('', 'auto', 'wsl', 'helper')][string]$Linux = ''
 )
@@ -1506,11 +1510,14 @@ function Do-Activation {
 }
 
 function Keep-SystemAppMigrator { $KeepSystemAppMigrator -or $env:ASOFT_KEEP_SYSTEMAPPMIGRATOR -ceq '1' }
+function Keep-MigrationLaunchImages { $KeepMigrationLaunchImages -or $env:ASOFT_KEEP_LAUNCHIMAGES -ceq '1' }
 
 function Do-Apps {
     # 5.3.1-5.3.5 and 5.4: the staged system apps, PosterBoard's purgeable-file patch and the side
     # button's (.42), UIKitCore's touch edge patch (.03) and libMobileGestalt's Always On Display
-    # patch (.15, with Auto-Lock Never: root26-aod.py), the apps into /Applications, no scene watchdogs
+    # patch (.15, with Auto-Lock Never: root26-aod.py), the apps into /Applications, no scene watchdogs,
+    # and SpringBoard.migrator without the system apps' launch images (sbm-patch.py: DataMigration's
+    # memory peak; re-hashed by reattest.py, its new CDHash like the original's in root26-apps.tc)
     Need-OsImage
     Need-Space $Space.apps
     $body = Step-Body 'apps-get'
@@ -1519,7 +1526,21 @@ function Do-Apps {
     $dsc = ($DscFiles | ForEach-Object { '$C/' + $_ }) -join ' '
     # (apply-staged.sh and apply-apps.sh read the staged apps off the OS image)
     $osDisk = @{ ro = "os/$OsImage" }
-    $null = Run-Linux 'apps-get' $body.Replace('{DSC}', $dsc) -Disks @($osDisk) -Out @('dsc')
+    $null = Run-Linux 'apps-get' $body.Replace('{DSC}', $dsc) -Disks @($osDisk) -Out @('dsc', 'install/work/sbm.orig')
+    $sbmOrig = In-Work 'install\work\sbm.orig'
+    $sbm = In-Work 'install\work\sbm'
+    $sbmHash = $null
+    if (Keep-MigrationLaunchImages) {
+        if (-not $DryRun) { Remove-Item $sbm -ErrorAction SilentlyContinue }
+    } else {
+        $null = Py 'sbm-patch.py' @($sbmOrig, $sbm)
+        $out = Py 'reattest.py' @($sbmOrig, $sbm)
+        $sbmHash = if ($DryRun) { @('OLD_SBM', 'NEW_SBM') } else {
+            $l = $out | Where-Object { "$_" -cmatch '^[0-9a-f]{40} [0-9a-f]{40} ' } | Select-Object -First 1
+            if (-not $l) { Fail 'reattest.py printed no CDHashes for SpringBoard.migrator' }
+            @("$l".Split(' ')[0], "$l".Split(' ')[1])
+        }
+    }
     $null = Py 'dsc-patch.py' (@((In-Work 'dsc')) + $DscPosterBoard + @(In-Work 'dscpatch-pb'))
     # the side button's patch on top of PosterBoard's (both in the .42): only this .42 goes on the disk
     $pb = Py 'dsc-patch.py' (@((In-Work 'dscpatch-pb')) + $DscLockLongPress + @(In-Work 'dscpatch-lp'))
@@ -1540,8 +1561,14 @@ function Do-Apps {
         Set-Content $list $hashes -Encoding ASCII
     }
     $null = Py 'mktc.py' @('-2', (In-Work 'root26-apps.tc'), (In-Work 'root26-activation.tc'), $list)
+    $in = @('dsc', 'dscpatch')
+    if ($sbmHash) {
+        # the patched SpringBoard.migrator's CDHash with the type, flags and constraint category of Apple's
+        $null = Py 'tc-like.py' @((In-Work 'root26-apps.tc'), (In-Work 'root26-apps.tc'), $sbmHash[0], $sbmHash[1])
+        $in += 'install/work/sbm'
+    }
     $body = Step-Body 'apps-put'
-    $null = Run-Linux 'apps-put' $body -Disks @($osDisk) -In @('dsc', 'dscpatch')
+    $null = Run-Linux 'apps-put' $body -Disks @($osDisk) -In $in
     # the device trees with /arm-io/disp0, for the disks from this one up (Start-iOS26.ps1 takes
     # dtree-smpN-aod when it is there)
     Aod-DeviceTrees -Make
@@ -1857,8 +1884,14 @@ function Step-Sig([string]$id) {
         'collections' { if (Want-Collections) { return 'on' } else { return 'off' } }
         # aod: the apps step with Always On Display and Auto-Lock Never (an install before it redoes
         # apps and the layers on it)
-        # (no-sam: SystemAppMigrator out of the disk; an install from before redoes apps)
-        'apps' { if (Keep-SystemAppMigrator) { return 'aod lock-longpress' } else { return 'aod lock-longpress no-sam' } }
+        # (no-sam: SystemAppMigrator out of the disk; no-li: SpringBoard.migrator renders no launch images;
+        # an install from before either redoes apps)
+        'apps' {
+            $sig = 'aod lock-longpress'
+            if (-not (Keep-SystemAppMigrator)) { $sig += ' no-sam' }
+            if (-not (Keep-MigrationLaunchImages)) { $sig += ' no-li' }
+            return $sig
+        }
         # the other -Linux has its own tools
         'linux' { return $LinuxMode }
     }

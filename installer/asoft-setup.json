@@ -659,7 +659,8 @@
                 }
               ],
               "out": [
-                "dsc"
+                "dsc",
+                "install/work/sbm.orig"
               ]
             },
             {
@@ -674,7 +675,8 @@
               ],
               "in": [
                 "dsc",
-                "dscpatch"
+                "dscpatch",
+                "install/work/sbm"
               ]
             }
           ],
@@ -685,6 +687,9 @@
             "dsc-patch.py dsc aod dscpatch-aod",
             "dscpatch = dscpatch-lp/.42 + dscpatch-edge/.03 + dscpatch-aod/.15",
             "mktc.py -2 root26-apps.tc root26-activation.tc install/work/apps.hashes",
+            "sbm-patch.py install/work/sbm.orig install/work/sbm (SpringBoard.migrator renders no launch images)",
+            "reattest.py install/work/sbm.orig install/work/sbm (prints OLD NEW CDHashes)",
+            "tc-like.py root26-apps.tc root26-apps.tc OLD NEW",
             "dt-aod.py dtree-smpN dtree-smpN-aod"
           ]
         },
