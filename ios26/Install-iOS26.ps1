@@ -1531,7 +1531,8 @@ function Do-Apps {
     $sbm = In-Work 'install\work\sbm'
     $sbmHash = $null
     if (Keep-MigrationLaunchImages) {
-        if (-not $DryRun) { Remove-Item $sbm -ErrorAction SilentlyContinue }
+        # (a patch left by an earlier run must not reach the disk: its CDHash is not in this run's tc)
+        if (-not $DryRun -and (Test-Path -LiteralPath $sbm)) { Remove-Item -LiteralPath $sbm -Force -ErrorAction Stop }
     } else {
         $null = Py 'sbm-patch.py' @($sbmOrig, $sbm)
         $out = Py 'reattest.py' @($sbmOrig, $sbm)
@@ -1565,7 +1566,8 @@ function Do-Apps {
     if ($sbmHash) {
         # the patched SpringBoard.migrator's CDHash with the type, flags and constraint category of Apple's
         $null = Py 'tc-like.py' @((In-Work 'root26-apps.tc'), (In-Work 'root26-apps.tc'), $sbmHash[0], $sbmHash[1])
-        $in += 'install/work/sbm'
+        # (apps-put.sh writes it only over the binary sbm.orig was copied from)
+        $in += 'install/work/sbm.orig', 'install/work/sbm'
     }
     $body = Step-Body 'apps-put'
     $null = Run-Linux 'apps-put' $body -Disks @($osDisk) -In $in

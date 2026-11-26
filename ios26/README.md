@@ -348,6 +348,11 @@ Every binary you change or add needs its CDHash in the trust cache: get it with 
       (PosterBoard's purgeable-file call, which HFS+ refuses).
    4. `apply-apps.sh`, then `root26-nowatchdog.py`.
    5. Add the patched subcache's CDHash.
+      Also, so that DataMigration's first boot renders no launch images for the system apps (its
+      memory peak): copy `/System/Library/DataClassMigrators/SpringBoard.migrator/SpringBoard` off
+      the root as `sbm.orig`, `sbm-patch.py sbm.orig sbm`, `reattest.py sbm.orig sbm`, write `sbm`
+      back over it (`cat >`) and add its new CDHash. The installer gives that entry the original's
+      type, flags and constraint category with `tc-like.py root.tc root.tc OLD NEW`.
    6. The wallpaper: iOS 26's default poster, MercuryPoster (`space.dynamic`), is a 3D scene its
       Metal draws; it needs metal2vulkan at 56705098 or later, which `asoft/release-win` has (before that it
       drew black: its uniforms are bound 4 bytes past a multiple of 16, which iOS allows and the

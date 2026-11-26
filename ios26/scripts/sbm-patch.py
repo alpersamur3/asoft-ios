@@ -33,6 +33,7 @@ TBNZ = 0x37000000 | ((TARGET - AT) // 4) << 5   # 0x370000c0
 B = 0x14000000 | (TARGET - AT) // 4             # 0x14000006
 CPU_ARM64 = 0x0100000c
 LC_SEGMENT_64, LC_UUID = 0x19, 0x1b
+KEEP = ' (Install-iOS26.ps1 -KeepMigrationLaunchImages, or ASOFT_KEEP_LAUNCHIMAGES=1, installs without this patch)'
 
 
 def is_bl(w):
@@ -56,17 +57,17 @@ def main():
             text = struct.unpack_from('<QQQQ', buf, off + 24)     # vmaddr, vmsize, fileoff, filesize
         off += size
     if uuid != UUID:
-        sys.exit(f'{sys.argv[1]}: LC_UUID {uuid}, not 23G90\'s SpringBoard.migrator ({UUID}): no patch for it')
+        sys.exit(f'{sys.argv[1]}: LC_UUID {uuid}, not 23G90\'s SpringBoard.migrator ({UUID}): no patch for it' + KEEP)
     vmaddr, vmsize, fileoff, filesize = text
     if not (vmaddr <= AT and TARGET < vmaddr + min(vmsize, filesize)):
-        sys.exit(f'{sys.argv[1]}: 0x{AT:x} is outside __TEXT')
+        sys.exit(f'{sys.argv[1]}: 0x{AT:x} is outside __TEXT' + KEEP)
     at = fileoff + AT - vmaddr
     word = lambda a: struct.unpack_from('<I', buf, fileoff + a - vmaddr)[0]
     if word(AT) == B:
         sys.exit(f'{sys.argv[1]}: already patched (b 0x{TARGET:x} at 0x{AT:x}); give the original')
     if word(AT) != TBNZ or not is_bl(word(AT - 4)) or not is_bl(word(TARGET - 4)):
         sys.exit(f'{sys.argv[1]}: unexpected code at 0x{AT - 4:x}..0x{TARGET:x} '
-                 f'({word(AT - 4):08x} {word(AT):08x} .. {word(TARGET - 4):08x}): no patch')
+                 f'({word(AT - 4):08x} {word(AT):08x} .. {word(TARGET - 4):08x}): no patch' + KEEP)
     struct.pack_into('<I', buf, at, B)
     open(sys.argv[2], 'wb').write(buf)
     print(f'SpringBoard.migrator {uuid}: 0x{AT:x} tbnz w0,#0,0x{TARGET:x} ({TBNZ:08x}) -> b 0x{TARGET:x} ({B:08x}): '

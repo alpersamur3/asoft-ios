@@ -676,6 +676,7 @@
               "in": [
                 "dsc",
                 "dscpatch",
+                "install/work/sbm.orig",
                 "install/work/sbm"
               ]
             }
