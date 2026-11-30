@@ -14,4 +14,6 @@ chown 501:501 $R/private/var/staged_system_apps
 fi
 echo "staged apps: $(ls $R/private/var/staged_system_apps | wc -l), $(du -sh $R/private/var/staged_system_apps | cut -f1)"
 python3 $S/root26-staged.py $R
+# -NoDataMigration: the state DataMigration would leave (LastSystemVersion back, the MCMeta files)
+if [ "${ASOFT_NODM:-}" = 1 ]; then python3 $S/root26-nodm.py $R; fi
 df -h $R/private/var | tail -1

@@ -46,6 +46,9 @@
 #     -KeepMigrationLaunchImages  leave SpringBoard.migrator as Apple made it: DataMigration then renders
 #                    the launch images of every system app (its memory peak; also
 #                    ASOFT_KEEP_LAUNCHIMAGES=1); for comparing
+#     -NoDataMigration  leave the DataMigration boot out: the apps step writes the state it leaves
+#                    (root26-nodm.py: LastSystemVersion, the MCMeta files) and the wallpaper boot
+#                    does not wait for it (also ASOFT_NODM=1); an experiment, notes/handover-2026-11-30/nodm.md
 # Folders, saved in the menu's config (%LOCALAPPDATA%\ASoftware iOS 26\ios26.config.json):
 #   -Work (ASOFT26)      Apple's files, the disks and the runs; a drive-letter path without
 #                        spaces. Default: the config's, else <fixed drive with most room>:\ios26.
@@ -76,6 +79,7 @@ param(
     [switch]$KeepBuildFiles,
     [switch]$KeepSystemAppMigrator,
     [switch]$KeepMigrationLaunchImages,
+    [switch]$NoDataMigration,
     [switch]$NoShortcut,
     [ValidateSet('', 'auto', 'wsl', 'helper')][string]$Linux = ''
 )
@@ -851,6 +855,10 @@ function Wait-PcTime($g) {
 # than ours (Get-BootFactor).
 function Wait-Migration($g) {
     $plist = '/var/mobile/Library/Preferences/com.apple.migration.plist'
+    if (No-DataMigration) {
+        Say 'DataMigration left out (-NoDataMigration): the apps step wrote LastSystemVersion and the MCMeta files (root26-nodm.py)'
+        return
+    }
     $ref = if (Keep-SystemAppMigrator) { 52 } else { 33 }
     $factor = Get-BootFactor
     $est = [int][Math]::Ceiling($ref * $factor)
@@ -1511,6 +1519,7 @@ function Do-Activation {
 
 function Keep-SystemAppMigrator { $KeepSystemAppMigrator -or $env:ASOFT_KEEP_SYSTEMAPPMIGRATOR -ceq '1' }
 function Keep-MigrationLaunchImages { $KeepMigrationLaunchImages -or $env:ASOFT_KEEP_LAUNCHIMAGES -ceq '1' }
+function No-DataMigration { $NoDataMigration -or $env:ASOFT_NODM -ceq '1' }
 
 function Do-Apps {
     # 5.3.1-5.3.5 and 5.4: the staged system apps, PosterBoard's purgeable-file patch and the side
@@ -1523,6 +1532,7 @@ function Do-Apps {
     $body = Step-Body 'apps-get'
     # (read by apply-staged.sh and root26-staged.py)
     if (Keep-SystemAppMigrator) { $body = "export ASOFT_KEEP_SYSTEMAPPMIGRATOR=1`n" + $body }
+    if (No-DataMigration) { $body = "export ASOFT_NODM=1`n" + $body }
     $dsc = ($DscFiles | ForEach-Object { '$C/' + $_ }) -join ' '
     # (apply-staged.sh and apply-apps.sh read the staged apps off the OS image)
     $osDisk = @{ ro = "os/$OsImage" }
@@ -1892,6 +1902,8 @@ function Step-Sig([string]$id) {
             $sig = 'aod lock-longpress'
             if (-not (Keep-SystemAppMigrator)) { $sig += ' no-sam' }
             if (-not (Keep-MigrationLaunchImages)) { $sig += ' no-li' }
+            # (nodm: root26-nodm.py wrote the migrated state; switching it on or off redoes apps)
+            if (No-DataMigration) { $sig += ' nodm' }
             return $sig
         }
         # the other -Linux has its own tools
